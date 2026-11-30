@@ -450,13 +450,15 @@ subroutine advance_moisture(    &
     fmc_gc,                     & ! fuel moisture by class, updated
     fmep,                       & ! fuel moisture extended model parameters
     fmc_equi,                   & ! fuel moisture equilibrium by class, for diagnostics only
-    fmc_lag                     & ! fuel moisture tendency by classe, for diagnostics only
+    fmc_lag,                    & ! fuel moisture tendency by classe, for diagnostics only
+    skip_dead_rnn               & ! keep the first four classes for RNN predictions
     )
 
 implicit none
 
 !*** arguments
 logical, intent(in):: initialize
+logical, optional, intent(in):: skip_dead_rnn
 integer, intent(in)::           &
     ims,ime,  jms,jme,          & ! memory dimensions
     its,ite,  jts,jte,          & ! tile dimensions
@@ -556,6 +558,9 @@ rainmax=-huge(rainmax)
 rainmin= huge(rainmin)
 do j=jts,jte
     do k=1,moisture_classes
+        if (present(skip_dead_rnn)) then
+            if (skip_dead_rnn .and. k <= 4) cycle
+        endif
         do i=its,ite
             ! old fuel moisture contents
             ! compute the rain intensity from the difference of accumulated rain

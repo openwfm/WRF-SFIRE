@@ -204,6 +204,10 @@ MODULES = \
 	module_irrigation.o
 
 FIRE_MODULES = \
+	rnn_model.o \
+	fuel_moisture_rnn.o \
+	module_fr_sfire_rnn_features.o \
+	module_fr_sfire_rnn.o \
 	module_fr_sfire_driver.o \
 	module_fr_sfire_driver_wrf.o \
 	module_fr_sfire_atm.o \
@@ -282,5 +286,9 @@ clean:
 
 # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
 # DO NOT DELETE
+
+fuel_moisture_rnn.o: rnn_model.o
+module_fr_sfire_rnn.o: fuel_moisture_rnn.o module_fr_sfire_rnn_features.o
+module_fr_sfire_driver.o: module_fr_sfire_rnn.o
 
 include ../main/depend.common

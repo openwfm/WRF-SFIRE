@@ -74,6 +74,7 @@ use module_fr_sfire_phys, only: fire_params, init_fuel_cats, fuel_moisture, &
 use module_fr_sfire_atm, only: apply_windrf,interpolate_wind2fire_height,interpolate_atm2fire, &
    interpolate_z2fire,setup_wind_log_interpolation,find_trees_fmesh,massman_fwh, rho2fire
 use module_fr_sfire_util
+use module_fr_sfire_rnn, only: advance_rnn
 !use module_fr_sfire_util, only: lines_type,fire_max_lines
 ! Driver layer modules
 #ifdef DM_PARALLEL
@@ -88,7 +89,7 @@ use module_fr_sfire_atm, only: read_emissions_table, add_fire_emissions
 
 
 ! WRF dependencies
-USE module_domain, only: domain
+USE module_domain, only: domain, domain_clock_get
 USE module_configure, only: grid_config_rec_type
 use module_model_constants, only: reradius,    & ! 1/earth radiusw
                                   pi2            ! 2*pi
@@ -106,6 +107,7 @@ logical:: interpolate_long_lat=.true. ! get fxlong fxlat by interpolation
 
 integer:: fmoist_run, fmoist_interp, fmoist_only  ! which kind of model to run overall
 integer, parameter:: fmoist_model_ode=1, fmoist_model_rnn=2
+real, save :: next_rnn_time = 0.
 logical:: fire_run
 
 integer, parameter:: ifun_beg=1, ifun_step=3, ifun_end=6  
@@ -158,6 +160,8 @@ subroutine sfire_driver_em ( grid , config_flags                    &
 
     logical:: run_advance_moisture,run_fuel_moisture, moisture_initializing
     real::    dt_moisture
+    real::    rnn_day_fraction
+    integer:: rnn_hour,rnn_day,rnn_error
 
 
 
@@ -306,7 +310,10 @@ call print_2d_stats(ifps,min(ifpe,ifde-ir),jfps,min(jfpe,jfde-jr),ifms,ifme,jfms
         case(fmoist_model_ode)
             ! The existing ODE moisture model is available.
         case(fmoist_model_rnn)
-            call crash('fmoist_model=2: RNN moisture model is not implemented yet')
+            if(restart)call crash('RNN moisture prototype does not support restart or cycling')
+            if(grid%id.ne.1)call crash('RNN moisture prototype supports only domain 1')
+            if(config_flags%fmoist_rnn_ideal_coords.ne.1) &
+                call crash('RNN moisture prototype requires idealized coordinates; real-data state input is not implemented')
         case default
             call crash('Invalid fmoist_model: use 1 for ODE or 2 for RNN')
         end select
@@ -362,6 +369,24 @@ call print_2d_stats(ifps,min(ifpe,ifde-ir),jfps,min(jfpe,jfde-jr),ifms,ifme,jfms
     elseif(itimestep.eq.1.and.fmoist_interp.eq.1)then
             call message('initializing, moisture interpolation to fuels will run from input data')
             run_fuel_moisture=.true.
+    endif
+
+    ! The ODE continues advancing live fuel; dead fuels are predicted hourly.
+    if(fmoist_run.eq.1.and.config_flags%fmoist_model.eq.fmoist_model_rnn &
+       .and..not.moisture_initializing.and.moisture_time.ge.next_rnn_time)then
+        if(next_rnn_time.gt.0..and.abs(moisture_time-next_rnn_time).gt.0.01) &
+            call crash('RNN moisture prototype requires time steps aligned with hourly predictions')
+        call domain_clock_get(grid,currentDayOfYearReal=rnn_day_fraction)
+        rnn_day=int(rnn_day_fraction)+1
+        rnn_hour=int((rnn_day_fraction-real(int(rnn_day_fraction)))*24.+0.001)
+        call advance_rnn(ims,ime,jms,jme,ips,min(ipe,ide-1),jps,min(jpe,jde-1), &
+             config_flags%nfmc,grid%t2,grid%q2,grid%psfc,grid%swdown,grid%u10,grid%v10, &
+             grid%ht,grid%xlong,grid%xlat,grid%rainc,grid%rainnc,rnn_hour,rnn_day, &
+             config_flags%fmoist_rnn_ideal_coords.eq.1,config_flags%fmoist_rnn_lat, &
+             config_flags%fmoist_rnn_lon,grid%fmc_gc,rnn_error)
+        if(rnn_error.ne.0)call crash('RNN moisture feature preparation failed')
+        next_rnn_time=moisture_time+3600.
+        if(fmoist_interp.eq.1)run_fuel_moisture=.true.
     endif
 
 !$OMP CRITICAL(SFIRE_DRIVER_CRIT)
@@ -875,7 +900,7 @@ do ij=1,num_tiles
       
       ! one timestep of the moisture model
       select case(config_flags%fmoist_model)
-      case(fmoist_model_ode)
+      case(fmoist_model_ode,fmoist_model_rnn)
           call message('advance_moisture start')
           call advance_moisture(    &
               itimestep.eq.1,             & ! initialize?
@@ -892,7 +917,8 @@ do ij=1,num_tiles
               fmc_gc,                     & ! fuel moisture fields updated, by class, assumed set to something reasonable
               fmep,                       & ! fuel moisture extended model parameters
               fmc_equi,                   & ! fuel moisture fields updated, by class equilibrium diagnostic
-              fmc_lag                     & ! fuel moisture fields updated, by class tendency diagnostic
+              fmc_lag,                    & ! fuel moisture fields updated, by class tendency diagnostic
+              config_flags%fmoist_model.eq.fmoist_model_rnn &
           )
           call message('advance_moisture end')
       end select
