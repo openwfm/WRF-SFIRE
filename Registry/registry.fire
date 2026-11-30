@@ -137,6 +137,9 @@ state    real     rh_fire   ij       fire        1         z     hr   "RH_FIRE" 
 state    real     fmoist_lasttime -  fire        -         -     hr   "FMOIST_LASTTIME" "last time the moisture model was run" "s"
 state    real     fmoist_nexttime -  fire        -         -     hr   "FMOIST_NEXTTIME" "next time the moisture model will run" "s"
 rconfig integer   fmoist_run        namelist,fire  max_domains   0        hr   "run moisture model (on the atmospheric grid), output to fmc_gc"
+# Fuel moisture model: 1 = existing ODE, 2 = pretrained RNN.
+# fmoist_run controls whether the selected model runs.
+rconfig integer   fmoist_model      namelist,fire  max_domains   1        hr   "fmoist_model" "fuel moisture model: 1=ODE, 2=RNN"
 rconfig integer   fmoist_interp     namelist,fire  max_domains   0        hr   "interpolate moisture from the model or the input to fuels on the fire grid"
 rconfig integer   fmoist_only       namelist,fire  max_domains   0        hr   "only run moisture model, skip fire"
 rconfig integer   fmoist_freq       namelist,fire  max_domains   0        hr   "fmoist_freq"    "frequency to run moisture model 0: use fmoist_dt, k>0: every k timesteps" "1"

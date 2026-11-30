@@ -105,6 +105,7 @@ logical:: use_atm_vars=.true.   !  interpolate wind from atm mesh and average ou
 logical:: interpolate_long_lat=.true. ! get fxlong fxlat by interpolation
 
 integer:: fmoist_run, fmoist_interp, fmoist_only  ! which kind of model to run overall
+integer, parameter:: fmoist_model_ode=1, fmoist_model_rnn=2
 logical:: fire_run
 
 integer, parameter:: ifun_beg=1, ifun_step=3, ifun_end=6  
@@ -300,6 +301,16 @@ call print_2d_stats(ifps,min(ifpe,ifde-ir),jfps,min(jfpe,jfde-jr),ifms,ifme,jfms
     write(msg,*)'config_flags fmoist_run=',fmoist_run,' fmoist_interp=',fmoist_interp,' fmoist_only=',fmoist_only
     call message(msg)
     if(fire_fmc_read.ne.0.and.fmoist_run.eq.1)call crash('fmoist_run=T requires fire_fmc_read=0')
+    if(fmoist_run.eq.1)then
+        select case(config_flags%fmoist_model)
+        case(fmoist_model_ode)
+            ! The existing ODE moisture model is available.
+        case(fmoist_model_rnn)
+            call crash('fmoist_model=2: RNN moisture model is not implemented yet')
+        case default
+            call crash('Invalid fmoist_model: use 1 for ODE or 2 for RNN')
+        end select
+    endif
     fire_run = fmoist_only.eq.0
 
     !decide what to run
@@ -863,6 +874,8 @@ do ij=1,num_tiles
       if(ifun.eq.3)then 
       
       ! one timestep of the moisture model
+      select case(config_flags%fmoist_model)
+      case(fmoist_model_ode)
           call message('advance_moisture start')
           call advance_moisture(    &
               itimestep.eq.1,             & ! initialize?
@@ -882,6 +895,7 @@ do ij=1,num_tiles
               fmc_lag                     & ! fuel moisture fields updated, by class tendency diagnostic
           )
           call message('advance_moisture end')
+      end select
       endif
     endif
         
